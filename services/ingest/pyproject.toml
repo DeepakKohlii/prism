@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prism-ingest"
+version = "0.1.0"
+description = "Prism ingest: adapters, ETL, and Solr loading"
+requires-python = ">=3.11"
+dependencies = [
+    "prism-contracts",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "pyarrow>=15.0",
+    "typer>=0.12",
+    "rich>=13.0",
+]
+
+[project.scripts]
+prism-ingest = "prism_ingest.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["prism_ingest*"]

@@ -1,0 +1,20 @@
+# Amazon Berkeley Objects — the Prism storefront catalog.
+#
+# ~147k products, ~398k images. Chosen for one property above all: multiple images per
+# product, which is what makes honest image-search ground truth possible (query with image A,
+# target = the other images of the same item_id).
+#
+# LICENSE: CC BY-NC 4.0 — non-commercial use only. Portfolio use is fine; this is stated
+# openly in the README rather than buried.
+#
+# KNOWN GAP: ABO carries no price. Every doc from this adapter has price=None, and nothing
+# is synthesised to fill it. See docs/PLAN.md §5.3 for the Amazon Reviews join (by ASIN —
+# ABO's item_id *is* the ASIN) as the candidate real source for price and popularity.
+
+source: abo
+kind: catalog
+type: abo
+
+# Metadata is ~170MB across 16 shards and is all Phase 1 needs.
+# Images are a separate 3.25GB archive, pulled only when Phase 2 starts:
+#   prism-ingest images --dataset abo

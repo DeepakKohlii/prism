@@ -1,0 +1,41 @@
+# Template: bring your own catalog.
+#
+# Copy this to datasets/<your_name>.yaml, point `path` at your file, edit the mapping, then:
+#
+#   prism-ingest normalize --dataset <your_name> --limit 100   # check the mapping first
+#   prism-ingest load      --dataset <your_name>
+#
+# No Python required. `id` and `title` are the only mandatory mappings; everything else is
+# optional and simply stays empty if you omit it.
+
+source: example_catalog
+kind: catalog
+type: csv                     # csv | tsv | jsonl  (.gz is handled automatically)
+path: data/raw/example/products.csv
+
+mapping:
+  # Shorthand: just the column name.
+  id:          sku
+  title:       product_name
+  description: long_description
+  brand:       brand_name
+  color:       colour
+
+  # Long form: { field, transform?, map?, default? }
+  price:         { field: mrp,          transform: to_float }
+  category_path: { field: category,     transform: 'split("/")' }
+  image_urls:    { field: image_links,  transform: 'split("|")' }
+  in_stock:      { field: availability, transform: to_bool, default: "true" }
+
+# Columns copied through verbatim as facetable attributes (Solr `attr_*_s`).
+# Nothing here needs a schema change.
+attributes:
+  include: [material, size, gender, season]
+
+# Available transforms:
+#   to_float  to_int  to_bool  strip  lower  upper  title  split("<sep>")
+#
+# `map:` translates source values to target values, e.g.
+#   in_stock: { field: status, map: { AVAILABLE: true, OOS: false } }
+# An unmapped value falls through unchanged rather than becoming null, so surprises stay
+# visible in the data instead of disappearing.

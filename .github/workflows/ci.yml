@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e packages/contracts
+          pip install -e services/ingest
+          pip install -e "services/search[dev]"
+
+      - name: Test
+        run: pytest -q services packages
+
+      # The schema is the contract between ingest and search, and a malformed one only
+      # fails at core load — which CI would otherwise never reach.
+      - name: Validate Solr config XML
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET, pathlib, sys
+          conf = pathlib.Path("solr/configsets/prism_catalog/conf")
+          for f in sorted(conf.glob("*.xml")):
+              ET.parse(f)
+              print(f"ok  {f}")
+
+          schema = ET.parse(conf / "schema.xml").getroot()
+          bad = [
+              d.get("name") for d in schema.findall("dynamicField")
+              if d.get("name", "").count("*") != 1
+              or not (d.get("name", "").startswith("*") or d.get("name", "").endswith("*"))
+          ]
+          if bad:
+              sys.exit(f"invalid dynamic field names (need exactly one leading OR trailing '*'): {bad}")
+          print("ok  dynamic field names")
+          PY

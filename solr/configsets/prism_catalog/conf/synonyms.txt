@@ -1,0 +1,27 @@
+# Query-time synonyms for prism_catalog.
+#
+# These exist partly as a working feature and partly as the baseline the LLM query
+# understanding layer has to beat. Static dictionaries map token to token: they handle
+# head queries fast and cheaply, and they cannot handle compositional intent
+# ("for a small living room" implying a size constraint) or unseen tail vocabulary.
+# Knowing where that line falls is the point.
+#
+# Format: comma-separated equivalent terms, one group per line.
+# SynonymGraphFilter with expand="true" makes every term match every other.
+# Multi-word entries are handled correctly by the graph filter.
+
+sofa, couch, settee, loveseat
+armchair, arm chair, accent chair
+coffee table, cocktail table
+tv stand, television stand, media console, tv unit
+rug, carpet, area rug
+lamp, light, lighting
+bookcase, bookshelf, book shelf, shelving unit
+dresser, chest of drawers
+nightstand, night stand, bedside table
+ottoman, footstool, foot stool, pouf
+duvet, comforter, quilt
+pillow, cushion
+mattress, bed mattress
+desk, writing desk, computer desk
+stool, bar stool, counter stool

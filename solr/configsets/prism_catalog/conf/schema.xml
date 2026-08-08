@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  prism_catalog — the storefront collection.
+
+  Fields here map 1:1 to CatalogDoc.to_solr() in packages/contracts. If you add a field on
+  one side, add it on the other; that pairing is the whole reason the contracts package
+  exists.
+
+  Vectors (img_vec / txt_vec) are written by the embed loader in a second pass, not by
+  ingest, so re-ingesting metadata never forces a re-embed of 147k images.
+-->
+<schema name="prism_catalog" version="1.6">
+
+  <uniqueKey>id</uniqueKey>
+
+  <!-- ==================== Field types ==================== -->
+
+  <fieldType name="string"  class="solr.StrField"     sortMissingLast="true" docValues="true"/>
+  <fieldType name="strings" class="solr.StrField"     sortMissingLast="true" docValues="true" multiValued="true"/>
+  <fieldType name="boolean" class="solr.BoolField"    sortMissingLast="true"/>
+  <fieldType name="pint"    class="solr.IntPointField"    docValues="true"/>
+  <fieldType name="plong"   class="solr.LongPointField"   docValues="true"/>
+  <fieldType name="pfloat"  class="solr.FloatPointField"  docValues="true"/>
+  <fieldType name="pdate"   class="solr.DatePointField"   docValues="true"/>
+
+  <!--
+    English text for BM25 matching.
+
+    KStem rather than Porter: Porter is aggressive enough to conflate distinct product terms
+    ("universal"/"universe"), which is worse in a catalog than missing a plural.
+
+    Synonyms are query-time and use SynonymGraphFilter, which handles multi-word synonyms
+    correctly where the old SynonymFilter silently mangled them.
+  -->
+  <fieldType name="text_en" class="solr.TextField" positionIncrementGap="100">
+    <analyzer type="index">
+      <tokenizer class="solr.StandardTokenizerFactory"/>
+      <filter class="solr.ASCIIFoldingFilterFactory"/>
+      <filter class="solr.LowerCaseFilterFactory"/>
+      <filter class="solr.EnglishPossessiveFilterFactory"/>
+      <filter class="solr.KStemFilterFactory"/>
+    </analyzer>
+    <analyzer type="query">
+      <tokenizer class="solr.StandardTokenizerFactory"/>
+      <filter class="solr.SynonymGraphFilterFactory" synonyms="synonyms.txt" ignoreCase="true" expand="true"/>
+      <filter class="solr.ASCIIFoldingFilterFactory"/>
+      <filter class="solr.LowerCaseFilterFactory"/>
+      <filter class="solr.EnglishPossessiveFilterFactory"/>
+      <filter class="solr.KStemFilterFactory"/>
+    </analyzer>
+  </fieldType>
+
+  <!--
+    512-d CLIP vectors.
+
+    512 is not arbitrary: Lucene 9.x caps HNSW vector dimension at 1024, and CLIP ViT-B/32
+    at 512 leaves headroom while halving index size against a 768-d model.
+
+    dot_product REQUIRES unit-normalized vectors. Normalization happens once in
+    prism-embed, at the boundary, so index-time and query-time vectors can never disagree.
+
+    hnswMaxConnections (Lucene's M) and hnswBeamWidth (efConstruction) trade recall against
+    memory and build time. These are starting values — measure recall against brute force
+    before trusting them.
+  -->
+  <fieldType name="knn_512" class="solr.DenseVectorField"
+             vectorDimension="512"
+             similarityFunction="dot_product"
+             knnAlgorithm="hnsw"
+             hnswMaxConnections="16"
+             hnswBeamWidth="100"/>
+
+  <!-- ==================== Fields ==================== -->
+
+  <field name="id"       type="string"  indexed="true" stored="true" required="true"/>
+  <field name="doc_id"   type="string"  indexed="true" stored="true"/>
+  <field name="source"   type="string"  indexed="true" stored="true"/>
+  <field name="_version_" type="plong"  indexed="false" stored="false"/>
+
+  <field name="title"       type="text_en" indexed="true"  stored="true"/>
+  <field name="title_str"   type="string"  indexed="true"  stored="false"/>
+  <field name="description" type="text_en" indexed="true"  stored="true"/>
+  <field name="brand"       type="text_en" indexed="true"  stored="true"/>
+  <field name="brand_str"   type="string"  indexed="true"  stored="false"/>
+  <field name="color"       type="string"  indexed="true"  stored="true"/>
+
+  <field name="category_path" type="strings" indexed="true" stored="true"/>
+  <field name="category_l1"   type="string"  indexed="true" stored="true"/>
+  <field name="category_l2"   type="string"  indexed="true" stored="true"/>
+  <field name="category_l3"   type="string"  indexed="true" stored="true"/>
+  <field name="category_leaf" type="string"  indexed="true" stored="true"/>
+
+  <field name="price"    type="pfloat"  indexed="true" stored="true"/>
+  <field name="currency" type="string"  indexed="true" stored="true"/>
+  <field name="in_stock" type="boolean" indexed="true" stored="true"/>
+
+  <!-- Image locations are payload, not search surface: stored, never indexed. -->
+  <field name="image_url"   type="string"  indexed="false" stored="true" docValues="false"/>
+  <field name="image_urls"  type="strings" indexed="false" stored="true" docValues="false"/>
+  <field name="image_path"  type="string"  indexed="false" stored="true" docValues="false"/>
+  <field name="image_paths" type="strings" indexed="false" stored="true" docValues="false"/>
+
+  <!-- Behavioral signals, written by the signals pipeline via atomic update. -->
+  <field name="pop_score"      type="pfloat" indexed="true" stored="true"/>
+  <field name="event_count"    type="pint"   indexed="true" stored="true"/>
+  <field name="purchase_count" type="pint"   indexed="true" stored="true"/>
+
+  <!-- Vectors. stored=false: HNSW searches them, nothing needs to read them back. -->
+  <field name="img_vec" type="knn_512" indexed="true" stored="false"/>
+  <field name="txt_vec" type="knn_512" indexed="true" stored="false"/>
+
+  <!-- Catch-all for a cheap default query field. Not stored — it is a search surface only. -->
+  <field name="text" type="text_en" indexed="true" stored="false" multiValued="true"/>
+
+  <!-- Free-form source attributes land here, so a new catalog with unexpected columns
+       needs no schema change. Prefix wildcard only: Solr accepts a leading OR a trailing
+       asterisk in a dynamic field name, never both, so `attr_*_s` is rejected at core load.
+       Where patterns overlap (an attribute named `size_i` matching both `attr_*` and `*_i`),
+       Solr picks the longest matching pattern, so `attr_*` wins. -->
+  <dynamicField name="attr_*"   type="string"  indexed="true" stored="true"/>
+  <dynamicField name="*_str"    type="string"  indexed="true" stored="true"/>
+  <dynamicField name="*_i"      type="pint"    indexed="true" stored="true"/>
+  <dynamicField name="*_f"      type="pfloat"  indexed="true" stored="true"/>
+  <dynamicField name="*_b"      type="boolean" indexed="true" stored="true"/>
+  <dynamicField name="*_dt"     type="pdate"   indexed="true" stored="true"/>
+
+  <!-- ==================== Copy fields ==================== -->
+
+  <copyField source="title"         dest="text"/>
+  <copyField source="description"   dest="text"/>
+  <copyField source="brand"         dest="text"/>
+  <copyField source="color"         dest="text"/>
+  <copyField source="category_path" dest="text"/>
+
+</schema>
