@@ -1,0 +1,43 @@
+# Template: bring your own relevance judgments.
+#
+# This is the half that makes the eval harness work on your data. Point it at a file with one
+# row per (query, document) judgment and the harness will compute NDCG@10, MRR, and
+# Recall@k against your own catalog:
+#
+#   prism-eval run --collection <your_catalog> --judgments <your_name>
+#
+# Judgments are stored in TREC qrels layout, so `ranx` / `pytrec_eval` compute the metrics
+# rather than hand-rolled code. Hand-rolled NDCG gets tie handling, missing-doc handling, and
+# the ideal-DCG denominator subtly wrong, and a wrong metric quietly invalidates every number
+# downstream.
+
+source: example_judgments
+kind: judgments
+type: csv_judgments           # csv_judgments | tsv_judgments
+path: data/raw/example/judgments.csv
+
+mapping:
+  query_id:   qid
+  query_text: query
+  doc_id:     sku
+  split:      split           # optional, e.g. train/dev/test — keeps you off the train set
+
+  # Numeric grades pass straight through:
+  #   grade: relevance
+  #
+  # Categorical labels need a `map:` to a gain. The choice of gains is a convention, not a
+  # law — ESCI's Exact/Substitute/Complement/Irrelevant is conventionally 1.0/0.1/0.01/0.0.
+  # The raw label is stored alongside the gain, so a different mapping can be tried later
+  # without re-ingesting.
+  grade:
+    field: label
+    map:
+      perfect:     1.0
+      excellent:   1.0
+      good:        0.5
+      fair:        0.1
+      bad:         0.0
+      irrelevant:  0.0
+
+# A label with no `map:` entry and no numeric value raises loudly rather than being dropped.
+# A silently-discarded judgment corrupts NDCG invisibly, which is the worst possible failure.
